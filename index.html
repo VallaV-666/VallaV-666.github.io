@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#14202b"><title>Velocímetro GPS</title>
+<link rel="manifest" href="manifest.json"><link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{--bg:#14202b;--fg:#eef4f7;--mute:#8da2b3;--ac:#ffb000}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{background:var(--bg);color:var(--fg);font-family:system-ui,sans-serif;display:flex;flex-direction:column;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+nav,.dados{display:flex;gap:6px;padding:8px}
+button{flex:1;padding:10px;background:none;color:var(--fg);border:1px solid #3a4d5e;border-radius:8px;font:inherit}
+button[aria-pressed=true]{background:var(--ac);border-color:var(--ac);color:#14202b;font-weight:700}
+#painel{flex:0 0 40%;min-height:0;display:flex;justify-content:center}
+canvas{width:100%;height:100%}
+.dados div{flex:1;text-align:center;color:var(--mute);font-size:13px}
+.dados b{display:block;color:var(--fg);font-size:20px;font-variant-numeric:tabular-nums}
+#status{text-align:center;font-size:13px;color:var(--mute);padding:2px 8px}
+#mapa{flex:1;min-height:150px}
+@media(orientation:landscape){body{display:grid;grid-template:auto 1fr auto auto/1fr 1fr}nav,#painel,.dados,#status{grid-column:1}#mapa{grid-column:2;grid-row:1/5}}
+</style></head><body>
+<nav id="estilos"><button data-e="digital">Digital</button><button data-e="analogico">Analógico</button><button data-e="retro">Retrô</button></nav>
+<div id="painel"><canvas id="c" role="img"></canvas></div>
+<div class="dados"><div>Máxima<b id="max">0</b></div><div>Percurso<b id="km">0,00 km</b></div><button id="zerar">Zerar</button></div>
+<p id="status">Procurando sinal de GPS…</p>
+<div id="mapa"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+const $=id=>document.getElementById(id), c=$('c'), x=c.getContext('2d'), TOPO=180;
+const ler=(k,d)=>{try{return localStorage.getItem(k)??d}catch{return d}};
+const gravar=(k,v)=>{try{localStorage.setItem(k,v)}catch{}};
+let estilo=ler('estilo','digital'), max=+ler('max',0), dist=+ler('dist',0), alvo=0, atual=0, ult=null;
+
+let mapa, marca;
+if(window.L){
+  mapa=L.map('mapa').setView([-15.8,-47.9],4);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(mapa);
+}
+
+function texto(t,px,y,tam,cor,fonte='system-ui'){x.fillStyle=cor;x.font=`700 ${tam}px ${fonte}`;x.textAlign='center';x.textBaseline='middle';x.fillText(t,px,y)}
+function arco(r,a,b,cor,l){x.beginPath();x.arc(0,0,r,a,b);x.strokeStyle=cor;x.lineWidth=l;x.stroke()}
+function desenhar(){
+  const d=devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;
+  if(c.width!==Math.round(w*d)||c.height!==Math.round(h*d)){c.width=Math.round(w*d);c.height=Math.round(h*d)}
+  x.setTransform(d,0,0,d,0,0);x.clearRect(0,0,w,h);
+  x.translate(w/2,h/2);const s=Math.min(w,h)/220;x.scale(s,s);
+  const v=Math.round(atual),ini=Math.PI*.75,abre=Math.PI*1.5,ang=n=>ini+abre*Math.min(n,TOPO)/TOPO;
+  if(estilo==='digital'){
+    texto(v,0,-10,110,'#eef4f7','ui-monospace,monospace');texto('km/h',0,55,18,'#8da2b3');
+    for(let i=0;i<36;i++){x.fillStyle=i*5<atual?(i>23?'#ff5a4d':'#ffb000'):'#2b3b4a';x.fillRect(-126+i*7,78,5,18)}
+  }else{
+    const retro=estilo==='retro',tinta=retro?'#2b2117':'#eef4f7';
+    x.beginPath();x.arc(0,0,108,0,7);x.fillStyle=retro?'#eadfbe':'#0c141c';x.fill();
+    arco(106,0,7,retro?'#b9c0c5':'#3a4d5e',retro?8:3);
+    if(!retro){arco(94,ini,ang(atual),'#36c5f0',7)}else arco(94,ang(120),ang(TOPO),'#a3271c',5);
+    for(let n=0;n<=TOPO;n+=10){
+      const a=ang(n),g=n%20===0,cs=Math.cos(a),sn=Math.sin(a);
+      x.beginPath();x.moveTo(cs*(g?80:85),sn*(g?80:85));x.lineTo(cs*91,sn*91);x.strokeStyle=tinta;x.lineWidth=g?2.5:1;x.stroke();
+      if(g)texto(n,cs*66,sn*66,12,tinta,retro?'Georgia,serif':'system-ui');
+    }
+    texto('km/h',0,-30,12,tinta,retro?'Georgia,serif':'system-ui');
+    texto(v,0,58,34,tinta,retro?'Georgia,serif':'system-ui');
+    x.save();x.rotate(ang(atual));x.beginPath();x.moveTo(-18,-4);x.lineTo(82,0);x.lineTo(-18,4);x.fillStyle=retro?'#a3271c':'#ffb000';x.fill();x.restore();
+    x.beginPath();x.arc(0,0,8,0,7);x.fillStyle=retro?'#2b2117':'#8da2b3';x.fill();
+  }
+  c.setAttribute('aria-label',v+' km/h');
+}
+function quadro(){atual+=(alvo-atual)*.15;desenhar();requestAnimationFrame(quadro)}
+function dados(){$('max').textContent=Math.round(max)+' km/h';$('km').textContent=(dist/1000).toFixed(2).replace('.',',')+' km'}
+function escolher(e){estilo=e;gravar('estilo',e);document.querySelectorAll('[data-e]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.e===e))}
+$('estilos').onclick=ev=>{if(ev.target.dataset.e)escolher(ev.target.dataset.e)};
+$('zerar').onclick=()=>{max=0;dist=0;gravar('max',0);gravar('dist',0);dados()};
+
+function metros(a,b){const R=6371000,r=Math.PI/180,dy=(b.latitude-a.latitude)*r,dx=(b.longitude-a.longitude)*r*Math.cos(a.latitude*r);return Math.hypot(dx,dy)*R}
+let limpar;
+function posicao(p){
+  const g=p.coords,ll=[g.latitude,g.longitude];
+  if(mapa){if(!marca){marca=L.circleMarker(ll,{radius:9,color:'#fff',fillColor:'#1673ff',fillOpacity:1}).addTo(mapa);mapa.setView(ll,17)}else{marca.setLatLng(ll);mapa.panTo(ll)}}
+  if(g.accuracy>40){alvo=0;$('status').textContent=`Sinal fraco (±${Math.round(g.accuracy)} m). Vá para um local aberto.`;return}
+  let ms=g.speed, passo=0;
+  if(ult){
+    const m=metros(ult.coords,g),t=(p.timestamp-ult.timestamp)/1000;
+    if(m>Math.max(3,g.accuracy/3))passo=m;
+    if(ms==null)ms=t>0?passo/t:0;
+    if(passo)ult=p;
+  }else ult=p;
+  let v=(ms||0)*3.6;if(v<2)v=0;
+  if(v)dist+=passo;
+  alvo=v;max=Math.max(max,v);gravar('max',max);gravar('dist',dist);dados();
+  $('status').textContent=`GPS ativo, precisão de ±${Math.round(g.accuracy)} m`;
+  clearTimeout(limpar);limpar=setTimeout(()=>alvo=0,4000);
+}
+function erro(e){alvo=0;$('status').textContent=e.code===1?'Localização bloqueada. Libere a permissão do site no Chrome e recarregue.':'Sem sinal de GPS. Ative a localização e vá para um local aberto.'}
+if(!isSecureContext)$('status').textContent='Abra por um endereço https:// para o GPS funcionar.';
+else navigator.geolocation.watchPosition(posicao,erro,{enableHighAccuracy:true,maximumAge:0,timeout:15000});
+
+async function acordado(){try{await navigator.wakeLock.request('screen')}catch{}}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)acordado()});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+acordado();escolher(estilo);dados();quadro();
+</script></body></html>
